@@ -202,15 +202,13 @@ Usage (inside an env: list, indented to 12):
   value: "/app/config/job-templates.yaml"
 - name: WorkDistribution__MaxConcurrentAgents
   value: {{ .Values.workDistribution.maxConcurrentAgents | default 0 | quote }}
-{{- /* TODO [WARNING]: WorkDistribution__Dispatch__IntervalSeconds and the other Dispatch__* env vars
+{{- /* TODO [WARNING]: The Dispatch__* env vars
      below are injected into the API container but the WorkItemDispatchService that consumed them was
      removed in issue #2547. The API no longer starts a dispatch background loop, so these values are
      dead configuration for the API container (they are still used by the Scheduler, which sources
      them via its own env block in scheduler-deployment.yaml). The dead env vars are harmlessly ignored
      at runtime but may confuse operators into thinking the API still dispatches. Consider moving these
      to the Scheduler-only env block when the workDistributionEnv helper is next refactored. */}}
-- name: WorkDistribution__Dispatch__IntervalSeconds
-  value: {{ .Values.workDistribution.dispatch.intervalSeconds | quote }}
 - name: WorkDistribution__Dispatch__RateLimitPerSecond
   value: {{ .Values.workDistribution.dispatch.rateLimitPerSecond | quote }}
 - name: WorkDistribution__Dispatch__ChatJobMaxDurationSeconds
@@ -226,43 +224,6 @@ Usage (inside an env: list, indented to 12):
 {{- range $i, $pvc := (.Values.credentialPools).kiro | default list }}
 - name: WorkDistribution__CredentialPools__Kiro__{{ $i }}
   value: {{ $pvc | quote }}
-{{- end }}
-{{- end }}
-
-{{/*
-WorkDistribution ConfigMap data block for web-env-configmap.
-Same values as workDistributionEnv but rendered as flat key: value pairs
-(no env list wrapper) for use in ConfigMap .data.
-Namespace is a literal release namespace here since fieldRef is not available in ConfigMaps.
-
-Usage (inside ConfigMap data:, indented to 2):
-  {{- include "coding-agent-automation.workDistributionConfigMapData" . | nindent 2 }}
-*/}}
-{{- define "coding-agent-automation.workDistributionConfigMapData" -}}
-WorkDistribution__OrchestratorUrl: {{ include "coding-agent-automation.agentOrchestratorUrl" . | quote }}
-WorkDistribution__AgentApiKeySecretName: {{ include "coding-agent-automation.secretName" . | quote }}
-WorkDistribution__AgentServiceAccountName: "{{ include "coding-agent-automation.fullname" . }}-agent"
-WorkDistribution__Namespace: {{ .Release.Namespace | quote }}
-WorkDistribution__OpencodeConfigSecretName: {{ include "coding-agent-automation.secretName" . | quote }}
-WorkDistribution__ClaudeAuthSecretName: {{ include "coding-agent-automation.secretName" . | quote }}
-WorkDistribution__JobTemplatesPath: "/app/config/job-templates.yaml"
-{{- /* TODO [WARNING]: WorkDistribution__Dispatch__IntervalSeconds and the other Dispatch__* keys
-     below are written into the API ConfigMap but the WorkItemDispatchService that consumed them was
-     removed in issue #2547. The API no longer starts a dispatch background loop, so these values are
-     dead configuration for the API container. They are still used by the Scheduler (sourced from the
-     same values.yaml section). The dead keys are harmlessly ignored at runtime but may mislead
-     operators. Consider moving them to the Scheduler-only ConfigMap when this helper is next refactored. */}}
-WorkDistribution__Dispatch__IntervalSeconds: {{ .Values.workDistribution.dispatch.intervalSeconds | quote }}
-WorkDistribution__Dispatch__RateLimitPerSecond: {{ .Values.workDistribution.dispatch.rateLimitPerSecond | quote }}
-WorkDistribution__Dispatch__ChatJobMaxDurationSeconds: {{ .Values.workDistribution.dispatch.chatJobMaxDurationSeconds | quote }}
-WorkDistribution__Dispatch__ChatPodConnectTimeoutSeconds: {{ .Values.workDistribution.dispatch.chatPodConnectTimeoutSeconds | quote }}
-WorkDistribution__Dispatch__ChatTerminationGracePeriodSeconds: {{ .Values.workDistribution.dispatch.chatTerminationGracePeriodSeconds | quote }}
-WorkDistribution__Dispatch__ChatIdleTimeoutSeconds: {{ .Values.workDistribution.dispatch.chatIdleTimeoutSeconds | quote }}
-WorkDistribution__Dispatch__ChatReplicaCount: {{ .Values.api.replicas | quote }}
-WorkDistribution__Reconciliation__IntervalSeconds: {{ .Values.workDistribution.reconciliation.intervalSeconds | quote }}
-WorkDistribution__Reconciliation__StaleRetentionDays: {{ .Values.workDistribution.reconciliation.staleRetentionDays | quote }}
-{{- range $i, $pvc := (.Values.credentialPools).kiro | default list }}
-WorkDistribution__CredentialPools__Kiro__{{ $i }}: {{ $pvc | quote }}
 {{- end }}
 {{- end }}
 
@@ -411,6 +372,76 @@ Spec 049: render-time validation of the auth values (the web host validates them
       {{- fail (printf "auth.rbac.bindings[%d] binds the Default project. The Default project takes no project bindings; bind the role globally or move the repositories to a project." $i) }}
     {{- end }}
   {{- end }}
+{{- end }}
+{{- end }}
+
+{{/*
+Spec 059: render-time validation of web.publicUrl and notifications.destinations. The API checks each
+destination's URL again at startup; the chart cannot, because the URL is in a Secret.
+*/}}
+{{- define "coding-agent-automation.validateNotifications" -}}
+{{- $publicUrl := toString ((.Values.web | default dict).publicUrl | default "") -}}
+{{- if and $publicUrl (not (regexMatch "^https?://[^/?#]+" $publicUrl)) }}
+  {{- fail (printf "web.publicUrl '%s' is not an http(s) URL. Set the cockpit's public address, for example https://caa.example.com, or leave it empty." $publicUrl) }}
+{{- end }}
+{{- $known := list "run.failed" "run.needs_refinement" "run.pr_ready" "plan.ready" "triage.needs_you" "credential.paused" "credential.resumed" -}}
+{{- $names := dict -}}
+{{- range $i, $d := ((.Values.notifications | default dict).destinations | default list) }}
+  {{- $name := toString ($d.name | default "") -}}
+  {{- if not (regexMatch "^[a-z0-9][a-z0-9-]{0,39}$" $name) }}
+    {{- fail (printf "notifications.destinations[%d]: name '%s' is invalid. Use 1 to 40 characters: lowercase letters, digits and '-', starting with a letter or digit." $i $name) }}
+  {{- end }}
+  {{- if hasKey $names $name }}
+    {{- fail (printf "notifications.destinations[%d]: the name '%s' is used twice. Each destination needs its own name." $i $name) }}
+  {{- end }}
+  {{- $_ := set $names $name true }}
+  {{- $type := toString ($d.type | default "") }}
+  {{- if not (has $type (list "teams" "discord")) }}
+    {{- fail (printf "notifications.destinations[%d] (%s): type '%s' is unknown. Use teams or discord." $i $name $type) }}
+  {{- end }}
+  {{- if not $d.existingSecret }}
+    {{- fail (printf "notifications.destinations[%d] (%s): existingSecret is empty. Create a Secret that holds the webhook URL and name it here." $i $name) }}
+  {{- end }}
+  {{- $events := $d.events | default list }}
+  {{- if not (kindIs "slice" $events) }}
+    {{- fail (printf "notifications.destinations[%d] (%s): events must be a list, for example [run.failed, credential.paused]." $i $name) }}
+  {{- end }}
+  {{- range $e := $events }}
+    {{- if not (has (toString $e) $known) }}
+      {{- fail (printf "notifications.destinations[%d] (%s): event '%s' is unknown. Known events: %s." $i $name (toString $e) (join ", " $known)) }}
+    {{- end }}
+  {{- end }}
+{{- end }}
+{{- end }}
+
+{{/*
+Spec 059: notification settings for the Pipeline API pods only. WebUI__PublicUrl (when web.publicUrl is set) is
+the cockpit address for "Open run" / "Open triage" links; each notifications.destinations entry becomes
+Notifications__Destinations__<i>__* with the webhook URL from its Secret. Web, Scheduler and Job Controller pods
+never get these.
+
+Usage (inside an env: list, indented to 12):
+  {{- include "coding-agent-automation.notificationsEnv" . | nindent 12 }}
+*/}}
+{{- define "coding-agent-automation.notificationsEnv" -}}
+{{- with (.Values.web | default dict).publicUrl }}
+- name: WebUI__PublicUrl
+  value: {{ . | quote }}
+{{- end }}
+{{- range $i, $d := ((.Values.notifications | default dict).destinations | default list) }}
+- name: Notifications__Destinations__{{ $i }}__Name
+  value: {{ $d.name | quote }}
+- name: Notifications__Destinations__{{ $i }}__Type
+  value: {{ $d.type | quote }}
+- name: Notifications__Destinations__{{ $i }}__Url
+  valueFrom:
+    secretKeyRef:
+      name: {{ $d.existingSecret | quote }}
+      key: {{ $d.secretKey | default "url" | quote }}
+{{- range $j, $e := ($d.events | default list) }}
+- name: Notifications__Destinations__{{ $i }}__Events__{{ $j }}
+  value: {{ $e | quote }}
+{{- end }}
 {{- end }}
 {{- end }}
 

@@ -16,7 +16,7 @@ web:
   image:
     repository: chemsorly/coding-agent
     # Tag for the web image. On release, CI overwrites this to semver.
-    tag: coding-agent-web-0.4.15
+    tag: coding-agent-web-0.4.16
   replicas: 2
   # Additional annotations on the Deployment metadata (e.g., reloader.stakater.com/auto: "true")
   annotations: {}
@@ -117,6 +117,10 @@ web:
     # Set an absolute path only to pin the base explicitly (e.g. Rancher: "/k8s/clusters/c-xxxxx/proxy/");
     # a rooted value is used as is, with a trailing "/" appended if missing.
     basePath: "./"
+  # Spec 059: public address of the cockpit, with its base path if it has one, e.g. https://caa.example.com.
+  # Notifications use it for the "Open run", "Open triage" and "Open credentials" links. Empty (default): messages
+  # link only to the issue and the pull request. Passed to the Pipeline API pods only, as WebUI__PublicUrl.
+  publicUrl: ""
 
 # ── Secrets ──────────────────────────────────────────────────────────────────
 
@@ -259,7 +263,7 @@ secretInit:
     # For production, override with a digest-pinned reference:
     #   e.g. alpine/kubectl@sha256:<digest>
     repository: alpine/kubectl
-    tag: "1.37.3"
+    tag: "1.38.0"
   # Maximum seconds the hook Job may run before it is forcibly failed.
   # Without this bound, a stuck image pull (air-gapped cluster, registry.k8s.io blocked)
   # would freeze `helm install` indefinitely since pre-install hooks block Helm until they
@@ -358,7 +362,6 @@ database:
 workDistribution:
   # DispatchService settings
   dispatch:
-    intervalSeconds: 10
     rateLimitPerSecond: 10
     # Maximum lifetime (seconds) of a chat session K8s Job pod.
     # Sets activeDeadlineSeconds on chat session pods ONLY.
@@ -375,9 +378,8 @@ workDistribution:
     # The Blazor UI sends a heartbeat every 30s while the chat window is open; pods whose window
     # has been closed or crashed are cleaned up within this window. Default: 90s. Minimum: 10s.
     chatIdleTimeoutSeconds: 90
-  # ReconciliationService settings
+  # Work-item retention (read by the Pipeline API's retention sweep)
   reconciliation:
-    intervalSeconds: 30
     staleRetentionDays: 7
   # Spec 057: infrastructure ceiling for all agent pods together (pipeline runs, consolidation, triage and chats).
   # Settings → Agents → Capacity can set a lower limit, never a higher one. 0 = no limit.
@@ -455,6 +457,26 @@ monitoring:
   prometheusRules:
     # Create PrometheusRule resources for alerting (requires Prometheus Operator).
     enabled: false
+
+# ── Notifications (Spec 059) ─────────────────────────────────────────────────
+# Global notification destinations: Microsoft Teams (a Workflows webhook) or Discord webhooks. Each one gets
+# the events it selects from every project, plus the credential events, which only global destinations get.
+# Project admins add their own destinations on the project page. See docs/notifications.md.
+# The webhook URL is a secret: create a Secret that holds it, then name the Secret here, e.g.
+#   kubectl create secret generic caa-notify-ops --from-literal=url='https://discord.com/api/webhooks/<id>/<token>'
+# Only the Pipeline API pods receive these values. A change restarts them; a new URL in the same Secret
+# needs `kubectl rollout restart deployment/<release>-coding-agent-automation-api`.
+notifications:
+  destinations: []
+  # Example:
+  # destinations:
+  #   - name: ops                    # 1-40 characters: a-z, 0-9 and '-'; unique; shown in the UI and telemetry
+  #     type: discord                # discord or teams
+  #     existingSecret: caa-notify-ops
+  #     secretKey: url               # key in the Secret that holds the URL (default: url)
+  #     events: []                   # empty: all seven events; else e.g. [run.failed, credential.paused]
+  # Events: run.failed, run.needs_refinement, run.pr_ready, plan.ready, triage.needs_you, credential.paused,
+  # credential.resumed.
 
 # ── Pipeline API ─────────────────────────────────────────────────────────────
 
