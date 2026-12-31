@@ -1,0 +1,27 @@
+{{- if .Values.ingress.enabled }}
+{{- $api := dict "root" . "name" "cloud-agent-api" -}}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: cloud-agent
+  labels: {{- include "cloud-agent.labels" $api | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  tls:
+    - hosts: [{{ required "ingress.host is needed" .Values.ingress.host }}]
+      {{- with .Values.ingress.tlsSecret }}
+      secretName: {{ . }}
+      {{- end }}
+  rules:
+    - host: {{ .Values.ingress.host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: cloud-agent, port: { name: http } } }
+{{- end }}

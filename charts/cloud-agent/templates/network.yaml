@@ -1,0 +1,52 @@
+{{- $api := dict "root" . "name" "cloud-agent-api" -}}
+{{- $controller := dict "root" . "name" "cloud-agent-controller" -}}
+# What an agent does is not under our control. It reaches the internet and our API, and nothing else in here.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: cloud-agent-sessions
+  labels: {{- include "cloud-agent.labels" $api | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: cloud-agent-session }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {{- include "cloud-agent.selector" $api | nindent 14 }}
+      ports: [{ port: 8090 }]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to:
+        - podSelector:
+            matchLabels: {{- include "cloud-agent.selector" $api | nindent 14 }}
+      ports: [{ port: 8081 }]
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: {{- toYaml .Values.sessions.network.blockedRanges | nindent 14 }}
+        - ipBlock:
+            cidr: ::/0
+            except: {{- toYaml .Values.sessions.network.blockedRangesV6 | nindent 14 }}
+---
+# The public port is for everybody, the internal one only for our own pods.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: cloud-agent-api
+  labels: {{- include "cloud-agent.labels" $api | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "cloud-agent.selector" $api | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{ port: 8080 }]
+    - from:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: cloud-agent-session }
+        - podSelector:
+            matchLabels: {{- include "cloud-agent.selector" $controller | nindent 14 }}
+      ports: [{ port: 8081 }]

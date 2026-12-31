@@ -1,0 +1,98 @@
+{{- $api := dict "root" . "name" "cloud-agent-api" -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cloud-agent-api
+  labels: {{- include "cloud-agent.labels" $api | nindent 4 }}
+  {{- with .Values.api.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  replicas: {{ .Values.api.replicas }}
+  # The new one has to work before an old one goes.
+  strategy: { rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
+  selector:
+    matchLabels: {{- include "cloud-agent.selector" $api | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "cloud-agent.labels" $api | nindent 8 }}
+      {{- with .Values.api.podAnnotations }}
+      annotations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {{- include "cloud-agent.podSecurity" . | nindent 8 }}
+      affinity: {{- include "cloud-agent.apart" $api | nindent 8 }}
+      containers:
+        - name: api
+          image: {{ include "cloud-agent.image" $api }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - { name: public, containerPort: 8080 }
+            - { name: internal, containerPort: 8081 }
+          env:
+            - name: DATABASE_USER
+              valueFrom: { secretKeyRef: { name: {{ required "database.existingSecret is needed" .Values.database.existingSecret }}, key: {{ .Values.database.usernameKey }} } }
+            - name: DATABASE_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ .Values.database.existingSecret }}, key: {{ .Values.database.passwordKey }} } }
+            - name: Postgres
+              value: "Host={{ required "database.host is needed" .Values.database.host }};Port={{ .Values.database.port }};Database={{ .Values.database.name }};Username=$(DATABASE_USER);Password='$(DATABASE_PASSWORD)'"
+            - name: MasterKey
+              valueFrom: { secretKeyRef: { name: {{ required "keys.existingSecret is needed" .Values.keys.existingSecret }}, key: {{ .Values.keys.masterKeyKey }} } }
+            - name: ControllerKey
+              valueFrom: { secretKeyRef: { name: {{ .Values.keys.existingSecret }}, key: {{ .Values.keys.controllerKeyKey }} } }
+            - { name: PublicAddress, value: {{ .Values.address | default (printf "https://%s" (required "address or ingress.host is needed" (.Values.address | default .Values.ingress.host))) | quote }} }
+            - { name: Login__Authority, value: {{ required "login.authority is needed" .Values.login.authority | quote }} }
+            - { name: Login__ClientId, value: {{ .Values.login.clientId | quote }} }
+            - name: Login__ClientSecret
+              valueFrom: { secretKeyRef: { name: {{ required "login.existingSecret is needed" .Values.login.existingSecret }}, key: {{ .Values.login.clientSecretKey }} } }
+            - { name: Login__Group, value: {{ required "login.group is needed" .Values.login.group | quote }} }
+            - { name: Login__GroupClaim, value: {{ .Values.login.groupClaim | quote }} }
+            - { name: Login__Lifetime, value: {{ .Values.login.lifetime | quote }} }
+            - { name: IdleTime, value: {{ .Values.sessions.idleTime | quote }} }
+            - { name: IdleTimeOutdated, value: {{ .Values.sessions.idleTimeOutdated | quote }} }
+            {{- range $name, $value := .Values.sessions.default }}
+            - { name: DefaultMachine__{{ $name }}, value: {{ $value | quote }} }
+            {{- end }}
+            - { name: DefaultMachine__root, value: "false" }
+            {{- include "cloud-agent.limit" . | nindent 12 }}
+            {{- range $index, $name := keys .Values.agents | sortAlpha }}
+            - { name: Agents__{{ $index }}, value: {{ $name }} }
+            {{- end }}
+            {{- with .Values.metrics.otlpEndpoint }}
+            - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: {{ . | quote }} }
+            - { name: OTEL_EXPORTER_OTLP_PROTOCOL, value: {{ $.Values.metrics.protocol }} }
+            {{- end }}
+          # Ready means that the database answers.
+          readinessProbe:
+            httpGet: { path: /health, port: public }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          resources: {{- toYaml .Values.api.resources | nindent 12 }}
+          securityContext: {{- include "cloud-agent.containerSecurity" . | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cloud-agent
+  labels: {{- include "cloud-agent.labels" $api | nindent 4 }}
+spec:
+  selector: {{- include "cloud-agent.selector" $api | nindent 4 }}
+  ports:
+    - { name: http, port: 80, targetPort: public }
+---
+# For runners and the Controller. Never to be reached from outside.
+apiVersion: v1
+kind: Service
+metadata:
+  name: cloud-agent-internal
+  labels: {{- include "cloud-agent.labels" $api | nindent 4 }}
+spec:
+  selector: {{- include "cloud-agent.selector" $api | nindent 4 }}
+  ports:
+    - { name: http, port: 8081, targetPort: internal }

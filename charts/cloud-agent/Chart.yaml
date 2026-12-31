@@ -1,0 +1,6 @@
+apiVersion: v2
+name: cloud-agent
+description: Self-hosted agent sessions in the browser
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
