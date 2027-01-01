@@ -31,6 +31,13 @@ spec:
           ports:
             - { name: public, containerPort: 8080 }
             - { name: internal, containerPort: 8081 }
+          # The logins of the agents, for example Logins__claude__ANTHROPIC_API_KEY. Without the secret the app still has to start.
+          envFrom:
+            {{- range $name, $agent := .Values.agents }}
+            {{- with $agent.loginSecret }}
+            - { prefix: Logins__{{ $name }}__, secretRef: { name: {{ . }}, optional: true } }
+            {{- end }}
+            {{- end }}
           env:
             - name: DATABASE_USER
               valueFrom: { secretKeyRef: { name: {{ required "database.existingSecret is needed" .Values.database.existingSecret }}, key: {{ .Values.database.usernameKey }} } }

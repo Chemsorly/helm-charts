@@ -22,7 +22,7 @@ image:
   # One repository for all images. Their names are in the tags: cloud-agent-api-latest.
   repository: docker.io/chemsorly/cloud-agent
   # For API and Controller. Sessions use the image that was built together with the Controller.
-  tag: 0.2.0
+  tag: 0.2.1
   pullPolicy: IfNotPresent
 
 api:
