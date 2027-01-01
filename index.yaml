@@ -2,6 +2,16 @@ apiVersion: v1
 entries:
   cloud-agent:
   - apiVersion: v2
+    appVersion: 0.2.0
+    created: "2027-01-01T20:04:49.31465592Z"
+    description: Self-hosted agent sessions in the browser
+    digest: 7d56b83b697f2783b6fb315d1658e40948312c5a572577d70bced74bfe9e3ca1
+    name: cloud-agent
+    type: application
+    urls:
+    - https://github.com/Chemsorly/helm-charts/releases/download/cloud-agent-0.2.0/cloud-agent-0.2.0.tgz
+    version: 0.2.0
+  - apiVersion: v2
     appVersion: 0.1.0
     created: "2026-12-31T16:06:55.32510397Z"
     description: Self-hosted agent sessions in the browser
@@ -232,4 +242,4 @@ entries:
     urls:
     - https://github.com/Chemsorly/helm-charts/releases/download/coding-agent-automation-0.1.0/coding-agent-automation-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-31T16:06:55.325170905Z"
+generated: "2027-01-01T20:04:49.314711053Z"
