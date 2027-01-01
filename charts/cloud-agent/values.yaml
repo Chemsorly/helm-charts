@@ -15,19 +15,21 @@ login:
   groupClaim: groups
   # Counts from the last use.
   lifetime: "7.00:00:00"
+  # Counts from signing in. After this everybody goes through the login server again, which also checks the group.
+  maxLifetime: "30.00:00:00"
 
 image:
   # One repository for all images. Their names are in the tags: cloud-agent-api-latest.
   repository: docker.io/chemsorly/cloud-agent
   # For API and Controller. Sessions use the image that was built together with the Controller.
-  tag: 0.1.0
+  tag: 0.2.0
   pullPolicy: IfNotPresent
 
 api:
   replicas: 2
   resources:
-    requests: { cpu: 50m, memory: 128Mi }
-    limits: { memory: 512Mi }
+    requests: { cpu: 50m, memory: 128Mi, ephemeral-storage: 64Mi }
+    limits: { memory: 512Mi, ephemeral-storage: 1Gi }
   # For example for tools that restart on a new image or secret.
   annotations: {}
   podAnnotations: {}
@@ -35,8 +37,8 @@ api:
 controller:
   replicas: 2
   resources:
-    requests: { cpu: 10m, memory: 64Mi }
-    limits: { memory: 256Mi }
+    requests: { cpu: 10m, memory: 64Mi, ephemeral-storage: 64Mi }
+    limits: { memory: 256Mi, ephemeral-storage: 1Gi }
   annotations: {}
   podAnnotations: {}
 
@@ -69,6 +71,12 @@ metrics:
   otlpEndpoint: ""
   # grpc or http/protobuf. For the second one, the address has to end with /v1/metrics.
   protocol: grpc
+
+status:
+  # For a dashboard: numbers of sessions at /status/summary, with this key in the header X-Status-Key. At least 32 characters.
+  # Empty: the address doesn't exist.
+  existingSecret: ""
+  keyKey: status-key
 
 agents:
   claude:

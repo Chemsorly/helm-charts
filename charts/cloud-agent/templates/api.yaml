@@ -42,6 +42,10 @@ spec:
               valueFrom: { secretKeyRef: { name: {{ required "keys.existingSecret is needed" .Values.keys.existingSecret }}, key: {{ .Values.keys.masterKeyKey }} } }
             - name: ControllerKey
               valueFrom: { secretKeyRef: { name: {{ .Values.keys.existingSecret }}, key: {{ .Values.keys.controllerKeyKey }} } }
+            {{- if .Values.status.existingSecret }}
+            - name: StatusKey
+              valueFrom: { secretKeyRef: { name: {{ .Values.status.existingSecret }}, key: {{ .Values.status.keyKey }} } }
+            {{- end }}
             - { name: PublicAddress, value: {{ .Values.address | default (printf "https://%s" (required "address or ingress.host is needed" (.Values.address | default .Values.ingress.host))) | quote }} }
             - { name: Login__Authority, value: {{ required "login.authority is needed" .Values.login.authority | quote }} }
             - { name: Login__ClientId, value: {{ .Values.login.clientId | quote }} }
@@ -50,6 +54,7 @@ spec:
             - { name: Login__Group, value: {{ required "login.group is needed" .Values.login.group | quote }} }
             - { name: Login__GroupClaim, value: {{ .Values.login.groupClaim | quote }} }
             - { name: Login__Lifetime, value: {{ .Values.login.lifetime | quote }} }
+            - { name: Login__MaxLifetime, value: {{ .Values.login.maxLifetime | quote }} }
             - { name: IdleTime, value: {{ .Values.sessions.idleTime | quote }} }
             - { name: IdleTimeOutdated, value: {{ .Values.sessions.idleTimeOutdated | quote }} }
             {{- range $name, $value := .Values.sessions.default }}
