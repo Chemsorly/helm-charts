@@ -29,7 +29,7 @@ spec:
           env:
             - { name: ApiUrl, value: "http://cloud-agent-internal.{{ .Release.Namespace }}.svc:8081" }
             - name: ControllerKey
-              valueFrom: { secretKeyRef: { name: {{ .Values.keys.existingSecret }}, key: {{ .Values.keys.controllerKeyKey }} } }
+              valueFrom: { secretKeyRef: { name: {{ include "cloud-agent.keys" . }}, key: {{ .Values.keys.controllerKeyKey }} } }
             - { name: Namespace, value: {{ .Release.Namespace }} }
             {{- include "cloud-agent.limit" . | nindent 12 }}
             - { name: TemporaryDiskGi, value: {{ .Values.sessions.temporaryDiskGi | quote }} }
@@ -43,9 +43,6 @@ spec:
             {{- range $name, $agent := .Values.agents }}
             {{- with $agent.image }}
             - { name: Agents__{{ $name }}__Image, value: {{ . | quote }} }
-            {{- end }}
-            {{- with $agent.loginSecret }}
-            - { name: Agents__{{ $name }}__LoginSecret, value: {{ . | quote }} }
             {{- end }}
             {{- end }}
           resources: {{- toYaml .Values.controller.resources | nindent 12 }}
@@ -61,7 +58,7 @@ metadata:
   name: cloud-agent-controller
   labels: {{- include "cloud-agent.labels" $controller | nindent 4 }}
 ---
-# The only rights in the whole installation, and only in this namespace. It can create secrets, but not read them.
+# The only rights that stay, and only in this namespace. It can create secrets, but not read them.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:

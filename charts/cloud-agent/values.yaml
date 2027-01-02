@@ -1,11 +1,12 @@
-# Secrets are only named here. The chart creates none of them.
+# Secrets are only named here. The chart creates two of them itself, if they aren't named: the keys, and the password of the local account.
 
 # What browsers have in their address bar. Empty: https and the host of the ingress.
 address: ""
 
-# Any login server with OpenID Connect, for example Keycloak. It has to know the address above with the path /signin-oidc.
+# Either a login server, or the local account "admin" with a password. Never both.
 login:
-  # For example https://login.example.com/realms/home
+  # Any login server with OpenID Connect, for example Keycloak. It has to know the address above with the path /signin-oidc.
+  # For example https://login.example.com/realms/home. Empty: there is only "admin", and existingSecret, group and the like don't count.
   authority: ""
   clientId: cloud-agent
   existingSecret: ""
@@ -15,14 +16,18 @@ login:
   groupClaim: groups
   # Counts from the last use.
   lifetime: "7.00:00:00"
-  # Counts from signing in. After this everybody goes through the login server again, which also checks the group.
+  # Counts from signing in. After this everybody signs in again. A login server then also checks the group.
   maxLifetime: "30.00:00:00"
+  admin:
+    # Empty: the chart creates the secret "cloud-agent-admin" with a random password, if it isn't there. It never changes or deletes it.
+    existingSecret: ""
+    passwordKey: password
 
 image:
   # One repository for all images. Their names are in the tags: cloud-agent-api-latest.
   repository: docker.io/chemsorly/cloud-agent
   # For API and Controller. Sessions use the image that was built together with the Controller.
-  tag: 0.2.1
+  tag: 0.3.0
   pullPolicy: IfNotPresent
 
 api:
@@ -61,7 +66,9 @@ database:
 
 keys:
   # Two long random values. The first one needs at least 32 characters. If it changes, running runners lose their access,
-  # everybody has to sign in again, and stored variables and tokens have to be entered anew.
+  # everybody has to sign in again, and stored variables, tokens and logins have to be entered anew. So keep a copy of it.
+  # Empty: the chart creates the secret "cloud-agent-keys", if it isn't there. It never changes or deletes it. Don't empty this later:
+  # with a secret of another name, that would be a new key.
   existingSecret: ""
   masterKeyKey: master-key
   controllerKeyKey: controller-key
@@ -82,7 +89,8 @@ agents:
   claude:
     # Empty: the image that was built together with the Controller.
     image: ""
-    # All values of this secret become variables of the pod, for example CLAUDE_CODE_OAUTH_TOKEN.
+    # The login for everybody who has none of their own. All values of this secret become variables of the agent, for example
+    # CLAUDE_CODE_OAUTH_TOKEN. After a change, the API has to be restarted. Empty: everybody needs their own.
     loginSecret: ""
 
 sessions:

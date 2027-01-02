@@ -1,0 +1,10 @@
+{{- if not .Values.keys.existingSecret }}
+Keep a copy of the master key, outside of the cluster. Without it, stored variables, tokens and logins can't be read any more:
+
+  kubectl -n {{ .Release.Namespace }} get secret cloud-agent-keys -o jsonpath='{.data.{{ .Values.keys.masterKeyKey }}}' | base64 -d
+{{ end }}
+{{- if not (or .Values.login.authority .Values.login.admin.existingSecret) }}
+The password of "admin", to sign in:
+
+  kubectl -n {{ .Release.Namespace }} get secret cloud-agent-admin -o jsonpath='{.data.{{ .Values.login.admin.passwordKey }}}' | base64 -d
+{{ end }}
